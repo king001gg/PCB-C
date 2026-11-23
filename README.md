@@ -201,7 +201,7 @@ python main.py --config config/custom.yaml   # 使用自定义配置
 python main.py --cli data/samples/board_01_simple.jpg
 ```
 
-输出检测评分、缺陷列表、预警信息，并在 `results/` 目录保存标注结果图。
+输出检测评分、缺陷列表、预警信息，并在 `results/` 目录保存结果图（原图，不叠加缺陷框和标签）。
 
 ### 3. 相机连通性诊断
 
@@ -235,13 +235,32 @@ python train.py                 # 超参数在 config.yaml 中配置
 
 ---
 
+## 性能
+
+纹理分析中的 72 个 Gabor 核、3 个 LBP 半径、GLCM / 局部熵现已并发执行，
+三类缺陷检测器也互不阻塞；输出与串行版本逐位相同。以下为 800×600 合成样本、
+24 核笔记本多次运行的最小值（机器负载高时会明显变慢）：
+
+| 阶段 | 优化前 | 优化后 |
+| ---- | ------ | ------ |
+| 预处理 | 424 ms | 276 ms |
+| 纹理分析 | 1092 ms | 164 ms |
+| 缺陷检测 | 40 ms | 14 ms |
+| **单帧合计** | **约 1.45 s** | **约 0.47 s** |
+
+把 `inspection.preprocessing.retinex.fast_blur` 设为 `true` 后，预处理的
+大 sigma 模糊改走半尺度近似，单帧可再降到约 **0.27 s**（灰度最大差 5/255）。
+1600×1200 下同样从约 4.28 s 降到 **1.23 s**（开启 fast_blur 约 1.05 s）。
+
+---
+
 ## 配置说明
 
 ### 喷砂检测系统（`config/default.yaml`）
 
 - **`system`**：运行模式（online/offline）、图像目录、空间分辨率、板尺寸
 - **`inspection.roi`**：铜面 ROI 提取（HSV 阈值）
-- **`inspection.preprocessing`**：Retinex、CLAHE 参数
+- **`inspection.preprocessing`**：Retinex、CLAHE 参数；`retinex.fast_blur` 开启大 sigma 模糊的降采样近似（默认关，开启后更快，灰度差 ≤5/255）
 - **`inspection.texture`**：GLCM / LBP / Gabor 参数（256 级量化口径）
 - **`inspection.defects`**：氧化斑、磨料嵌入、未粗化检测阈值
 - **`inspection.classifier`**：分类器类型（svm/mobilenet）、模型路径、置信度阈值
@@ -312,7 +331,7 @@ pytest -p no:cacheprovider --no-cov      # 关掉覆盖率，快很多
 
 ```
 1165 passed, 2 skipped, 31 xfailed
-覆盖率：core + hardware + ui + utils 合计 77%，其中非 UI 部分 88%
+覆盖率：core + hardware + ui + utils 合计 78%，其中非 UI 部分 88%
 ```
 
 具体数值随硬件可用性浮动——带 `hardware` 标记的用例在没接相机 / PLC 的机器上会 skip，

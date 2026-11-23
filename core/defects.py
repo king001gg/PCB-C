@@ -24,6 +24,7 @@
 
 import cv2
 import numpy as np
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Tuple, Optional
 from dataclasses import dataclass, field
 
@@ -135,24 +136,28 @@ class DefectDetector:
         if gray.dtype != np.uint8:
             gray = gray.astype(np.uint8)
 
-        # (1) 氧化斑检测（需要彩色图像）
-        if self.ox_enabled and image.ndim == 3:
-            oxidation_defects = self.detect_oxidation(image)
-            all_defects.extend(oxidation_defects)
+        # 三类检测互不依赖，并发执行；结果仍按 (1)(2)(3) 的固定顺序合并，
+        # 缺陷列表顺序与串行版本一致。
+        ox_enabled = self.ox_enabled and image.ndim == 3
+        entropy_map = (texture_features.local_entropy_map
+                       if texture_features is not None else None)
 
-        # (2) 磨料嵌入检测
-        if self.emb_enabled:
-            embedding_defects = self.detect_abrasive_embedding(gray)
-            all_defects.extend(embedding_defects)
+        with ThreadPoolExecutor(max_workers=3) as ex:
+            f_ox = ex.submit(self.detect_oxidation, image) if ox_enabled else None
+            f_emb = (ex.submit(self.detect_abrasive_embedding, gray)
+                     if self.emb_enabled else None)
+            f_unrough = (ex.submit(self.detect_unroughened, gray, entropy_map)
+                         if self.unrough_enabled else None)
 
-        # (3) 未粗化区域检测
-        if self.unrough_enabled:
-            # 如果有预计算的纹理特征则使用，否则需要计算
-            entropy_map = None
-            if texture_features is not None:
-                entropy_map = texture_features.local_entropy_map
-            unrough_defects = self.detect_unroughened(gray, entropy_map)
-            all_defects.extend(unrough_defects)
+            # (1) 氧化斑检测（需要彩色图像）
+            if f_ox is not None:
+                all_defects.extend(f_ox.result())
+            # (2) 磨料嵌入检测
+            if f_emb is not None:
+                all_defects.extend(f_emb.result())
+            # (3) 未粗化区域检测
+            if f_unrough is not None:
+                all_defects.extend(f_unrough.result())
 
         return all_defects
 
@@ -428,55 +433,6 @@ class DefectDetector:
     # ------------------------------------------------------------------
     # 缺陷可视化
     # ------------------------------------------------------------------
-
-    def draw_defects(
-        self,
-        image: np.ndarray,
-        defects: List[Defect],
-    ) -> np.ndarray:
-        """在图像上叠加缺陷标注。
-
-        Args:
-            image: 输入图像（RGB 或 BGR）。
-            defects: 缺陷列表。
-
-        Returns:
-            带缺陷标注的图像。
-        """
-        vis = image.copy()
-        if vis.dtype == np.float64 or vis.dtype == np.float32:
-            vis = (vis * 255).astype(np.uint8)
-
-        colors = {
-            self.OXIDATION: (0, 0, 255),     # 红色 — 氧化斑
-            self.EMBEDDING: (0, 255, 255),    # 青色 — 磨料嵌入
-            self.UNROUGHENED: (255, 0, 0),    # 蓝色 — 未粗化区域
-            self.SCRATCH: (255, 0, 255),      # 品红 — 划痕
-        }
-
-        for d in defects:
-            color = colors.get(d.type, (128, 128, 128))
-            x1, y1, x2, y2 = d.bbox
-
-            # 边界框
-            cv2.rectangle(vis, (x1, y1), (x2, y2), color, 2)
-
-            # 半透明掩膜叠加
-            if d.mask is not None and d.mask.shape == vis.shape[:2]:
-                overlay = vis.copy()
-                overlay[d.mask > 0] = color
-                vis = cv2.addWeighted(vis, 0.7, overlay, 0.3, 0)
-
-            # 标签
-            label = f"{d.type}"
-            if d.area_mm2 > 0:
-                label += f" {d.area_mm2:.1f}mm²"
-            cv2.putText(
-                vis, label, (x1, max(y1 - 5, 10)),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1,
-            )
-
-        return vis
 
     def generate_defect_heatmap(
         self,

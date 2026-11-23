@@ -163,8 +163,7 @@ def run_cli(image_path: str, config_path: str):
     # 执行检测管道
     print(f"处理图像: {image_path}")
     gray = preprocessor.process(image_rgb)
-    texture_vec = texture_analyzer.analyze(gray)
-    cv_heatmap = texture_analyzer.compute_cv_heatmap(gray)
+    texture_vec, cv_heatmap = texture_analyzer.analyze_with_heatmap(gray)
     dci = texture_analyzer.direction_consistency(
         gray, texture_vec.gabor_orientation_energies
     )
@@ -205,14 +204,13 @@ def run_cli(image_path: str, config_path: str):
         except Exception as e:
             print(f"\n工艺参数监测失败，已跳过: {e}")
 
-    # 保存标注结果
+    # 保存结果图像（原图，不叠加标注）
     if config.get("output", {}).get("save_result_image", True):
         output_dir = Path(config.get("output", {}).get("result_dir", "results"))
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = output_dir / f"result_{Path(image_path).stem}.jpg"
-        annotated = defect_detector.draw_defects(image_rgb, defects)
         if imwrite_unicode(
-            str(output_path), cv2.cvtColor(annotated, cv2.COLOR_RGB2BGR)
+            str(output_path), cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
         ):
             print(f"\n结果图像已保存: {output_path}")
         else:

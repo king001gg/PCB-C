@@ -57,7 +57,10 @@ class DetectionWorker(QThread):
 
             # (2) 纹理分析
             self.progress.emit(30)
-            texture_vec = self.texture_analyzer.analyze(gray)
+            # 纹理特征与 CV 热力图并发计算
+            texture_vec, cv_heatmap = (
+                self.texture_analyzer.analyze_with_heatmap(gray)
+            )
 
             # (2.5) 工艺参数监测（8 级口径，与上面的 256 级 GLCM 相互独立）
             # 必须从原始 self.image 取灰度，不能用 gray —— 后者经过 Retinex + CLAHE，
@@ -70,9 +73,7 @@ class DetectionWorker(QThread):
                     # 工艺监测是辅助功能，失败不应阻断主检测流程
                     process_features = None
 
-            # (3) CV 热力图
             self.progress.emit(50)
-            cv_heatmap = self.texture_analyzer.compute_cv_heatmap(gray)
 
             # (4) 方向一致性 —— 复用 analyze() 那一趟 Gabor 的能量，
             # 避免对同一张图再卷一遍全部滤波器
@@ -90,15 +91,14 @@ class DetectionWorker(QThread):
                 defects, cv_heatmap, direction_consistency, self.board_id,
             )
 
-            # (7) 标注图像
-            annotated = self.defect_detector.draw_defects(self.image, defects)
+            # (7) 缺陷热力图（输出图保持原图，不叠加标注）
             heatmap = self.defect_detector.generate_defect_heatmap(
                 gray.shape, defects,
             )
 
             # 构建结果
             result = InspectionResult(
-                image=annotated,
+                image=self.image,
                 gray=gray,
                 quality=report,
                 defects=defects,

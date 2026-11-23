@@ -30,8 +30,10 @@
       Pattern Recognition, 1991.
 """
 
+import os
 import cv2
 import numpy as np
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Tuple, Optional
 from dataclasses import dataclass, field
 
@@ -372,11 +374,20 @@ class LBPExtractor:
         Returns:
             拼接的归一化直方图向量。
         """
-        histograms = []
-        for r, p in zip(self.radius_list, self.n_points_list):
+        pairs = list(zip(self.radius_list, self.n_points_list))
+
+        def one(pair):
+            r, p = pair
             lbp = self._compute_skimage_single(image, r, p)
-            hist = self.histogram(lbp)
-            histograms.append(hist)
+            return self.histogram(lbp)
+
+        # 各半径互不依赖；skimage 的 LBP 与 NumPy 直方图都会释放 GIL。
+        workers = min(len(pairs), 3, os.cpu_count() or 1)
+        if workers > 1:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                histograms = list(ex.map(one, pairs))
+        else:
+            histograms = [one(pair) for pair in pairs]
         return np.concatenate(histograms)
 
     # ------------------------------------------------------------------
@@ -609,14 +620,27 @@ class GaborFilterBank:
         响应图不再累积，峰值内存从 n_kernels 张降到 1 张。
         """
         img = self._as_float(image)
+
+        def scan_one(kernel):
+            r = self._convolve(img, kernel)
+            return np.mean(r), np.std(r), np.mean(r ** 2)
+
+        # 各卷积核相互独立，且 filter2D / NumPy 归约都会释放 GIL。
+        # 并发执行可把 72 个核的墙钟时间从秒级压到百毫秒级；结果按内核顺序
+        # 收集，特征值与串行版本逐位相同。
+        workers = min(len(self._kernels), 8, os.cpu_count() or 1)
+        if workers > 1:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                scanned = list(ex.map(scan_one, self._kernels))
+        else:
+            scanned = [scan_one(k) for k in self._kernels]
+
         groups: List[List[float]] = [[] for _ in range(self.n_groups)]
         features: List[float] = []
-
-        for kernel, group in zip(self._kernels, self._kernel_group):
-            r = self._convolve(img, kernel)
-            features.append(np.mean(r))
-            features.append(np.std(r))
-            groups[group].append(np.mean(r ** 2))
+        for (mean, std, energy), group in zip(scanned, self._kernel_group):
+            features.append(mean)
+            features.append(std)
+            groups[group].append(energy)
 
         return np.array(features, dtype=np.float64), groups
 
@@ -750,17 +774,19 @@ class TextureAnalyzer:
         Returns:
             TextureFeatureVector 包含所有提取的特征。
         """
-        # GLCM
-        glcm_features = self.glcm_extractor.compute(image)
+        # 四类特征互不依赖，并发提取；各自内部还会对滤波器/半径继续并行。
+        # 结果与串行版本逐位相同，只是把等待时间叠起来。
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            f_glcm = ex.submit(self.glcm_extractor.compute, image)
+            f_lbp = ex.submit(self.lbp_extractor.multi_radius_histogram, image)
+            # Gabor —— 一趟拿到特征向量与各方向能量，后者随结果带走供 DCI 复用
+            f_gabor = ex.submit(self.gabor_bank.scan, image)
+            f_entropy = ex.submit(self.compute_local_entropy, image)
 
-        # LBP（多半径直方图）
-        lbp_hist = self.lbp_extractor.multi_radius_histogram(image)
-
-        # Gabor —— 一趟拿到特征向量与各方向能量，后者随结果带走供 DCI 复用
-        gabor_features, gabor_energies = self.gabor_bank.scan(image)
-
-        # 局部熵图
-        entropy_map = self.compute_local_entropy(image)
+            glcm_features = f_glcm.result()
+            lbp_hist = f_lbp.result()
+            gabor_features, gabor_energies = f_gabor.result()
+            entropy_map = f_entropy.result()
 
         result = TextureFeatureVector(
             glcm=glcm_features,
@@ -771,6 +797,18 @@ class TextureAnalyzer:
         )
 
         return result
+
+    def analyze_with_heatmap(self, image: np.ndarray):
+        """并发执行纹理分析与 CV 热力图计算。
+
+        Returns:
+            ``(TextureFeatureVector, cv_heatmap)``，与分别调用
+            ``analyze()`` / ``compute_cv_heatmap()`` 的结果相同。
+        """
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            f_tex = ex.submit(self.analyze, image)
+            f_heat = ex.submit(self.compute_cv_heatmap, image)
+            return f_tex.result(), f_heat.result()
 
     # ------------------------------------------------------------------
     # CV 均匀性热力图

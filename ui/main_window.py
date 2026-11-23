@@ -395,7 +395,7 @@ class MainWindow(QMainWindow):
 
         self.current_result = result
 
-        # 更新图像显示（含缺陷标注）
+        # 更新图像显示（原图，不叠加标注）
         self.image_viewer.set_image(result.image)
 
         # 更新工艺参数监测面板

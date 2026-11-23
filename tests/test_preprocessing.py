@@ -1,5 +1,7 @@
 """预处理模块单元测试。"""
 
+import copy
+
 import numpy as np
 import pytest
 import cv2
@@ -90,6 +92,22 @@ class TestPreprocessor:
         assert result is not None
         assert result.shape == sample_image.shape
         assert result.dtype == np.uint8
+
+    def test_fast_blur_is_opt_in_and_stays_close(self, config, sample_image):
+        """fast_blur 默认关闭；开启后大 sigma 模糊误差应 < 1/255。"""
+        assert Preprocessor(config).fast_blur is False
+
+        fast_cfg = copy.deepcopy(config)
+        fast_cfg["inspection"]["preprocessing"]["retinex"]["fast_blur"] = True
+        pp = Preprocessor(fast_cfg)
+        assert pp.fast_blur is True
+
+        img = sample_image.astype(np.float32) + 1.0
+        exact = Preprocessor(config)._gaussian_blur(img, 250)
+        approx = pp._gaussian_blur(img, 250)
+
+        assert approx.shape == exact.shape
+        assert np.abs(approx - exact).max() < 1.0
 
     def test_roi_mask(self, sample_image):
         """测试静态 ROI 掩膜方法。"""

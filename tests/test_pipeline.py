@@ -142,7 +142,7 @@ def stub_acquisition(default_config, color_image):
 def _fingerprint(result: InspectionResult) -> dict:
     """把一次检测结果压成可逐字段比较的字典（用于确定性断言）。
 
-    刻意包含图像原始字节：分数相同但像素不同（例如随机标注颜色）也必须被抓出来。
+    刻意包含图像原始字节：分数相同但像素不同（例如输出图被改写）也必须被抓出来。
     质量报告里的 timestamp 是 wall clock、board_id 是入参，两者都与「算得对不对」
     无关，剔除后再比较（板号本身另有专门用例覆盖）。
     """
@@ -275,7 +275,7 @@ class TestRunSingleImage:
         assert result.total_time_ms > 0
 
     def test_output_shapes_match_preprocessed_gray(self, pipeline, color_image):
-        """标注图、热力图、粗糙度图的尺寸必须与预处理输出一致。
+        """输出图、热力图、粗糙度图的尺寸必须与预处理输出一致。
 
         三个图分别由纹理分析、缺陷检测、可视化产生，任一处用了原始尺寸而不是
         统一后的尺寸，都会导致 UI 叠加错位。
@@ -329,11 +329,10 @@ class TestRunSingleImage:
         pipeline.run(color_image)
         assert np.array_equal(color_image, original)
 
-    def test_annotated_image_matches_direct_draw_call(self, pipeline, color_image):
-        """result.image 就是 draw_defects 的输出，没有额外加工。"""
+    def test_result_image_is_the_unannotated_input(self, pipeline, color_image):
+        """result.image 保持原图，不叠加缺陷框或文字标签。"""
         result = pipeline.run(color_image)
-        expected = pipeline.defect_detector.draw_defects(color_image, result.defects)
-        assert np.array_equal(result.image, expected)
+        assert np.array_equal(result.image, color_image)
 
     def test_timings_cover_every_stage_and_total(self, pipeline, color_image):
         """各阶段计时齐全，且总耗时不少于阶段之和。"""
@@ -812,8 +811,7 @@ class TestDegenerateInputs:
 
         assert result.gray.shape == (1, 1)
         assert result.heatmap.shape == (1, 1)
-        # 标注图恒为三通道：灰度输入经 GRAY2RGB 提升后再交给 draw_defects
-        # （原来这里传的是二维图，检出缺陷时会崩，详见 TestGrayscaleInput）
+        # 输出图恒为三通道：灰度输入经 GRAY2RGB 提升后再交给 UI
         assert result.image.shape == (1, 1, 3)
         assert result.defects == []
         assert result.quality is not None
@@ -861,13 +859,9 @@ class TestDegenerateInputs:
 class TestGrayscaleInput:
     """core/pipeline.py 的 run() 文档承诺支持灰度 (H, W) 输入。
 
-    这里曾是两条 xfail + 一条「记录错误行为」的用例，记录一个已修缺陷：
-    run() 把二维图原样交给 draw_defects，defects.py 的半透明叠加
-    ``overlay[d.mask>0]=color`` 只对三通道成立，于是「良品板能跑通、有缺陷的板
-    必崩」，恰好把 NG 板全部漏掉。修法是把 ``color_image`` 交给 draw_defects
-    （彩色输入下它就是 image 本身，故彩色路径逐字节不变）。
-
-    现在这三条是**回归防线**：改回 ``draw_defects(image, ...)`` 它们就会红。
+    灰度图在 pipeline 内部提升为三通道（GRAY2RGB）供 UI 直接显示。
+    这里曾是两条 xfail + 一条「记录错误行为」的用例，记录过「二维图直接进
+    可视化会崩」的旧缺陷；现在这三条是回归防线。
     """
 
     def test_gray_image_runs_full_chain(self, pipeline, gray_image):
@@ -876,14 +870,13 @@ class TestGrayscaleInput:
         assert result.quality is not None
 
     def test_gray_with_defects_does_not_raise(self, pipeline, gray_image):
-        """灰度 + 检出缺陷不得抛异常，且标注图是三通道。
+        """灰度 + 检出缺陷不得抛异常，且输出图是三通道。
 
-        这条是修复的核心断言：夹具造的灰度图必然带缺陷，所以它确实走到了
-        draw_defects 的叠加分支（而不是靠"没缺陷"侥幸绕过）。
+        夹具造的灰度图必然带缺陷，确保这条路径实际覆盖到缺陷非空的情况。
         """
         result = pipeline.run(gray_image)
 
-        assert result.defects, "夹具应造出缺陷，否则这条用例没有覆盖到崩溃点"
+        assert result.defects, "夹具应造出缺陷，否则这条用例没有覆盖到缺陷分支"
         assert result.image.ndim == 3
         assert result.image.shape[:2] == gray_image.shape
         assert result.quality is not None

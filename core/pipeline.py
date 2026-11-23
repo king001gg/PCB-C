@@ -31,7 +31,7 @@ class InspectionResult:
     包含从预处理到质量评估的所有中间和最终输出。
     """
     # 输出图像
-    image: Optional[np.ndarray] = None         # 带缺陷标注的图像（RGB）
+    image: Optional[np.ndarray] = None         # 检测用原图（RGB，不叠加标注）
     gray: Optional[np.ndarray] = None           # 预处理后的灰度图像
     heatmap: Optional[np.ndarray] = None        # 缺陷分布热力图
     roughness_map: Optional[np.ndarray] = None  # CV 粗糙度分布图
@@ -147,11 +147,9 @@ class InspectionPipeline:
         self._notify_progress(21, "纹理分析开始")
         t0 = time.perf_counter()
 
-        texture_vec = self.texture_analyzer.analyze(gray)
+        # 纹理特征与 CV 热力图互不依赖，并发计算
+        texture_vec, cv_heatmap = self.texture_analyzer.analyze_with_heatmap(gray)
         result.texture_features = texture_vec
-
-        # CV 热力图
-        cv_heatmap = self.texture_analyzer.compute_cv_heatmap(gray)
         result.roughness_map = cv_heatmap
 
         # 方向一致性 —— 复用 analyze() 那一趟 Gabor 的能量，
@@ -208,15 +206,12 @@ class InspectionPipeline:
         result.timings["quality"] = (t1 - t0) * 1000
         self._notify_progress(90, "质量评估完成")
 
-        # --- 后处理：生成标注和热力图 (90-100%) ---
+        # --- 后处理：输出图像和热力图 (90-100%) ---
         self._notify_progress(91, "生成输出图像")
 
-        # 缺陷标注叠加。必须喂 color_image 而不是 image：灰度输入下 image 是
-        # 二维的，缺陷非空时会在 core/defects.py 的 overlay[d.mask>0]=color 处
-        # 炸（二维数组布尔索引赋三维颜色）。彩色输入下 color_image **就是**
-        # image 本身（同一个对象，非拷贝），故彩色路径逐字节不变。
-        annotated = self.defect_detector.draw_defects(color_image, defects)
-        result.image = annotated
+        # 输出图保持原样，不再叠加缺陷框和文字标签。
+        # 灰度输入在这里已被提升为三通道，供 UI 直接显示。
+        result.image = color_image
 
         # 缺陷热力图
         heatmap = self.defect_detector.generate_defect_heatmap(

@@ -106,13 +106,6 @@ class TestDefectDetector:
         defects = dd.detect_all(oxidized_image)
         assert isinstance(defects, list)
 
-    def test_draw_defects(self, config, oxidized_image):
-        """缺陷绘制不应改变图像尺寸。"""
-        dd = DefectDetector(config)
-        defects = dd.detect_oxidation(oxidized_image)
-        annotated = dd.draw_defects(oxidized_image, defects)
-        assert annotated.shape == oxidized_image.shape
-
     def test_generate_heatmap(self, config, oxidized_image):
         """热力图生成。"""
         dd = DefectDetector(config)

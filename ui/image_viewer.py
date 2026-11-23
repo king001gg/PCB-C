@@ -33,12 +33,10 @@ _NARROW_BTN_STYLE = "QPushButton { padding: 6px 0; font-weight: bold; }"
 class ImageViewer(QWidget):
     """带缩放和叠加的图像显示组件。
 
-    集成于主界面的图像显示区域，可显示原始图像、
-    检测标注叠加、热力图覆盖层。
+    集成于主界面的图像显示区域，可显示原始图像与热力图覆盖层。
 
     Attributes:
         image: 当前原始图像 (np.ndarray)。
-        overlay: 叠加图像（含缺陷标注）。
         heatmap: 热力图数据 (np.ndarray)。
     """
 
@@ -49,7 +47,6 @@ class ImageViewer(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._image: np.ndarray = None
-        self._overlay: np.ndarray = None
         self._heatmap: np.ndarray = None
         self._show_heatmap = False
         self._zoom = 1.0
@@ -120,13 +117,7 @@ class ImageViewer(QWidget):
     def set_image(self, image: np.ndarray):
         """设置原始图像。"""
         self._image = image
-        self._overlay = None
         self._heatmap = None
-        self._refresh()
-
-    def set_overlay(self, overlay: np.ndarray):
-        """设置缺陷标注叠加图像。"""
-        self._overlay = overlay
         self._refresh()
 
     def set_heatmap(self, heatmap: np.ndarray):
@@ -206,8 +197,6 @@ class ImageViewer(QWidget):
         # 决定显示内容
         if self._show_heatmap and self._heatmap is not None:
             display = self._blend_heatmap()
-        elif self._overlay is not None:
-            display = self._overlay
         else:
             display = self._image
 
