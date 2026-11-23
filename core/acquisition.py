@@ -6,13 +6,14 @@
 
 import os
 import glob
-import cv2
 import numpy as np
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import List, Optional
 from dataclasses import dataclass
 from datetime import datetime
+
+from utils.image_io import imread_unicode
 
 
 @dataclass
@@ -126,7 +127,7 @@ class FileAcquisition(ImageAcquisition):
                 return None
 
         file_path = self._file_list[self._current_index]
-        image = cv2.imread(file_path)
+        image = imread_unicode(file_path)
 
         if image is None:
             print(f"[Acquisition] 警告: 无法读取 {file_path}，跳过")

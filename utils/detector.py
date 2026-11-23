@@ -8,6 +8,8 @@ from typing import List, Dict, Tuple, Optional
 from utils.patches import apply_patches
 apply_patches()
 
+from utils.image_io import imread_unicode
+
 from ultralytics import YOLO
 from utils.preprocess import enhance_contrast
 
@@ -67,7 +69,7 @@ class PCBDefectDetector:
         # --- Preprocessing (optional) ---
         source = image_path
         if preprocess:
-            img = cv2.imread(image_path)
+            img = imread_unicode(image_path)
             if img is None:
                 raise ValueError(f"无法读取图像: {image_path}")
             img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)

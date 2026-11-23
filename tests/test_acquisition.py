@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 import hardware.camera as hw_camera
+from utils.image_io import imwrite_unicode
 from core.acquisition import (
     CameraAcquisition,
     FileAcquisition,
@@ -260,6 +261,19 @@ class TestFileAcquisition:
         acq = FileAcquisition({"system": {"image_dir": str(one)}})
         assert acq.n_files == 1
         assert Path(acq._file_list[0]) == one
+
+    def test_chinese_directory_and_filename_are_readable(self, tmp_path: Path):
+        """中文目录 + 中文文件名要能正常取帧（OpenCV ANSI 路径的已知坑）。"""
+        d = tmp_path / "中文图像"
+        d.mkdir()
+        img = np.arange(24 * 24, dtype=np.uint8).reshape(24, 24)
+        assert imwrite_unicode(str(d / "板_甲.png"), img)
+
+        acq = FileAcquisition({"system": {"image_dir": str(d)}})
+        frame = acq.acquire()
+
+        assert frame is not None
+        assert frame.image.shape[:2] == (24, 24)
 
     def test_nonexistent_dir_yields_empty_list(self, tmp_path: Path):
         """目录不存在时不报错，只是没有可用图像。"""

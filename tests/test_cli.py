@@ -167,12 +167,6 @@ class TestCliDetection:
         # 特征值是浮点，可能有末位差异；比对判定行而不是整段输出
         assert verdict_line(a.stdout) == verdict_line(b.stdout)
 
-    @pytest.mark.xfail(reason=(
-        "缺陷 #1：OpenCV 在 Windows 上用 ANSI fopen，处理不了非 ASCII 路径。"
-        "cv2.imread('喷砂试样_甲.png') 返回 None（文件确实存在且是合法 PNG），"
-        "于是 main.py:150 走到「无法读取图像」分支、以退出码 1 结束。"
-        "同样的坑还在 ui/main_window.py:491、core/acquisition.py:129、"
-        "utils/detector.py:70。修法是改用 np.fromfile + cv2.imdecode。"))
     def test_chinese_filename(self, project_root, tmp_path, surface_factory):
         """中文文件名不应该让检测失败 —— 中文产线上这是常态。"""
         img = surface_factory(seed=8)
@@ -193,10 +187,6 @@ class TestCliDetection:
 class TestNonAsciiOutputPath:
     """结果图写到非 ASCII 目录时的行为 —— 同一缺陷的输出侧。"""
 
-    @pytest.mark.xfail(reason=(
-        "缺陷 #1（输出侧）：cv2.imwrite 遇到非 ASCII 路径返回 False 且不抛异常，"
-        "main.py:210 没有检查返回值，结果图静默不保存，"
-        "用户只在事后找文件时才发现。「静默失败」比报错更糟。"))
     def test_result_image_written_to_chinese_dir(self, project_root,
                                                  tmp_path, surface_factory):
         """输出目录含中文时，结果图也应真的写出来。"""

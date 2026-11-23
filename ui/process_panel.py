@@ -41,7 +41,7 @@ SUGGESTION_PLACEHOLDER = "等待系统分析结果..."
 class ProcessPanel(QGroupBox):
     """「实时分析数据」常驻区块。
 
-    置于右侧标签页上方，切换标签页时报警灯始终可见。
+    置于主窗口右侧，检测与实时预览都刷新同一块面板。
 
     Usage:
         panel.update_features(features)

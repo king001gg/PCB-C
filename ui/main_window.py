@@ -1,13 +1,9 @@
 """PCB阻焊前喷砂质量在线检测系统V1.0 — PySide6 主窗口。
 
-重构自旧版 main_window.py，新增：
-    - 多标签页布局（检测 / 参数 / 统计 / 历史）
-    - 热力图视图
-    - 实时质量评分显示
+包含：
+    - 实时分析数据面板（工艺监测）
     - 相机预览模式
     - 配置文件热更新
-
-保留：
     - QThread 后台检测模式
     - 拖放图像功能
     - QSplitter 主布局
@@ -23,28 +19,24 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QMainWindow, QApplication, QPushButton,
-    QLabel, QVBoxLayout, QHBoxLayout, QWidget,
-    QFileDialog, QTextEdit, QProgressBar,
+    QVBoxLayout, QHBoxLayout, QWidget,
+    QFileDialog, QProgressBar,
     QSplitter, QStatusBar, QFrame,
-    QTabWidget, QGroupBox, QGridLayout, QMenuBar, QMenu,
-    QMessageBox, QDockWidget,
+    QMessageBox,
 )
-from PySide6.QtGui import QPixmap, QImage, QDragEnterEvent, QDropEvent, QAction
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QAction
 from PySide6.QtCore import Qt
 
 # 核心模块
 from core.preprocessing import Preprocessor
 from core.texture import TextureAnalyzer
 from core.defects import DefectDetector
-from core.quality import QualityAssessor, QualityReport
-from core.color import ColorAnalyzer
+from core.quality import QualityAssessor
 from core.pipeline import InspectionResult
 from core.process_monitor import ProcessMonitor
 
 # UI 组件
 from ui.image_viewer import ImageViewer
-from ui.heatmap_widget import HeatmapWidget
-from ui.stats_panel import StatsPanel
 from ui.process_panel import ProcessPanel
 from ui.config_dialog import ConfigDialog
 from ui.camera_dialog import CameraDialog
@@ -55,6 +47,7 @@ from hardware.camera import create_camera
 
 # 工具
 from utils.validators import validate_config
+from utils.image_io import imread_unicode
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = PROJECT_ROOT / "config" / "default.yaml"
@@ -114,7 +107,6 @@ class MainWindow(QMainWindow):
         self.defect_detector = DefectDetector(self.config)
         self.quality_assessor = QualityAssessor(self.config)
         self.process_monitor = ProcessMonitor(self.config)
-        self.color_analyzer = ColorAnalyzer(self.config)
 
     def reload_config(self):
         """重新加载配置并更新所有模块。"""
@@ -239,78 +231,16 @@ class MainWindow(QMainWindow):
 
         main_splitter.addWidget(left_panel)
 
-        # ----- 右侧面板：结果 + 热力图 + 统计 -----
+        # ----- 右侧面板：实时分析数据（工艺监测） -----
         right_panel = QFrame()
         right_layout = QVBoxLayout(right_panel)
         right_layout.setContentsMargins(4, 4, 4, 4)
 
-        right_tabs = QTabWidget()
-
-        # 标签页 1: 检测结果
-        result_tab = QWidget()
-        result_layout = QVBoxLayout(result_tab)
-
-        # 质量评分卡片
-        score_group = QGroupBox("质量评分")
-        score_layout = QGridLayout(score_group)
-
-        self.score_label = QLabel("--")
-        self.score_label.setStyleSheet(
-            "font-size: 36px; font-weight: bold; color: #2ecc71;"
-        )
-        self.score_label.setAlignment(Qt.AlignCenter)
-        score_layout.addWidget(self.score_label, 0, 0, 1, 2)
-
-        self.ok_ng_label = QLabel("等待检测...")
-        self.ok_ng_label.setStyleSheet("font-size: 18px; font-weight: bold;")
-        self.ok_ng_label.setAlignment(Qt.AlignCenter)
-        score_layout.addWidget(self.ok_ng_label, 1, 0, 1, 2)
-
-        # 分项指标
-        metrics = [
-            ("粗糙度均匀性:", "roughness_value"),
-            ("方向一致性:", "direction_value"),
-            ("氧化斑面积:", "oxidation_value"),
-            ("磨料嵌入:", "embedding_value"),
-            ("未粗化面积:", "unroughened_value"),
-            # 色度 / 饱和度：只监测，不进上面的加权总分、不影响 OK/NG
-            ("色度偏移:", "color_hue_value"),
-            ("饱和度:", "color_sat_value"),
-        ]
-        self.metric_labels = {}
-        for row, (label, key) in enumerate(metrics):
-            lbl = QLabel(label)
-            val = QLabel("--")
-            val.setStyleSheet("font-weight: bold;")
-            score_layout.addWidget(lbl, row + 2, 0)
-            score_layout.addWidget(val, row + 2, 1)
-            self.metric_labels[key] = val
-
-        score_group.setLayout(score_layout)
-        result_layout.addWidget(score_group)
-
-        # 缺陷列表
-        self.result_text = QTextEdit()
-        self.result_text.setReadOnly(True)
-        self.result_text.setPlaceholderText("检测结果将显示在这里...")
-        self.result_text.setMaximumHeight(200)
-        result_layout.addWidget(self.result_text)
-
-        right_tabs.addTab(result_tab, "检测结果")
-
-        # 标签页 2: 热力图
-        self.heatmap_widget = HeatmapWidget()
-        right_tabs.addTab(self.heatmap_widget, "热力图")
-
-        # 标签页 3: 统计
-        self.stats_panel = StatsPanel()
-        right_tabs.addTab(self.stats_panel, "统计")
-
-        # 工艺参数监测面板 —— 置于标签页上方，切换标签页时报警灯仍可见
         self.process_panel = ProcessPanel()
-        right_layout.addWidget(self.process_panel)
+        # 标签页移除后右侧只剩这一块，顶部对齐避免控件被纵向拉散
+        right_layout.addWidget(self.process_panel, 0, Qt.AlignTop)
+        right_layout.addStretch(1)
 
-        right_layout.addWidget(right_tabs)
         main_splitter.addWidget(right_panel)
 
         # 分割比例 2:1
@@ -378,9 +308,9 @@ class MainWindow(QMainWindow):
     def _capture_frame(self) -> bool:
         """抓拍当前预览帧作为待检测图像，并停掉预览。
 
-        抓拍即停预览，是刻意的：预览路径与检测路径都会写工艺面板，
-        同时运行会让数值来回跳（见 ``toggle_live_mode``）。停掉之后
-        整条流程与离线路径完全一致，也就不需要额外的互斥逻辑。
+        抓拍即停预览，是刻意的：检测在后台线程里读取这张图，若相机还在
+        持续取流，画面与当前帧都会被下一帧覆盖。停掉之后整条流程与离线
+        路径完全一致，也就不需要额外的互斥逻辑。
 
         Returns:
             是否成功抓到一帧。失败时会给出可操作的状态栏提示。
@@ -404,7 +334,8 @@ class MainWindow(QMainWindow):
         self.current_raw_image = frozen
         self.image_viewer.set_image(frozen)
         self.detect_btn.setEnabled(True)
-        self._reset_result_views()
+        # 清空上一张图的工艺面板，避免报警状态残留
+        self.process_panel.reset()
         self.status_bar.showMessage(
             f"已抓拍（{self._snapshot_id}）— 按「开始检测」运行完整检测"
         )
@@ -420,7 +351,7 @@ class MainWindow(QMainWindow):
         """启动后台检测线程。
 
         在线模式下先抓拍当前预览帧并停掉预览，之后走与离线完全相同的
-        路径 —— 检测期间不会再有取流路径往工艺面板写值。
+        路径 —— 检测期间不会再有取流路径覆盖待检测图像。
         """
         if self._live_mode and not self._capture_frame():
             return
@@ -432,7 +363,7 @@ class MainWindow(QMainWindow):
         self.progress_bar.setValue(0)
         self.detect_btn.setEnabled(False)
         self.load_btn.setEnabled(False)
-        # 检测期间禁止再进预览：两条路径都会写工艺面板，同时跑数值会来回跳
+        # 检测期间禁止再进预览：取流会覆盖后台线程正在读取的当前图像
         self.live_btn.setEnabled(False)
         self.status_bar.showMessage("正在检测中...")
 
@@ -446,7 +377,6 @@ class MainWindow(QMainWindow):
             quality_assessor=self.quality_assessor,
             board_id=board_id,
             process_monitor=self.process_monitor,
-            color_analyzer=self.color_analyzer,
         )
         self.thread.finished.connect(self._on_detection_finished)
         self.thread.progress.connect(self._on_progress)
@@ -471,18 +401,6 @@ class MainWindow(QMainWindow):
         # 更新工艺参数监测面板
         self._refresh_process_panel(result.process_features)
 
-        # 更新结果面板
-        self._update_result_panel(result)
-
-        # 更新热力图
-        self.heatmap_widget.set_data(
-            defect_heatmap=result.heatmap,
-            roughness_map=result.roughness_map,
-        )
-
-        # 更新统计
-        self.stats_panel.add_report(result.quality)
-
         # 状态栏
         status = "OK ✓" if result.ok_ng else "NG ✗"
         self.status_bar.showMessage(
@@ -495,9 +413,25 @@ class MainWindow(QMainWindow):
         self.detect_btn.setEnabled(True)
         self.load_btn.setEnabled(True)
         self.live_btn.setEnabled(True)
-        self.result_text.setText(f"❌ 检测错误:\n{error_msg}")
         self.status_bar.showMessage("检测失败")
         QMessageBox.critical(self, "检测错误", error_msg)
+
+    def _refresh_process_panel(self, features) -> None:
+        """刷新工艺参数监测面板。
+
+        Args:
+            features: ProcessGLCMFeatures，为 None（未启用或计算失败）时跳过。
+        """
+        if features is None:
+            return
+        try:
+            self.process_panel.update_features(features)
+            self.process_panel.update_verdict(
+                self.process_monitor.evaluate(features)
+            )
+        except Exception as e:
+            # 面板刷新属辅助功能，失败不应中断检测流程
+            self.status_bar.showMessage(f"工艺面板刷新失败: {e}")
 
     def toggle_live_mode(self):
         """切换实时预览模式。
@@ -562,7 +496,7 @@ class MainWindow(QMainWindow):
     def _set_image(self, path: str):
         """加载图像文件并显示。"""
         self.current_image_path = path
-        image = cv2.imread(path)
+        image = imread_unicode(path)
         if image is None:
             QMessageBox.critical(self, "错误", f"无法读取图像:\n{path}")
             return
@@ -572,117 +506,10 @@ class MainWindow(QMainWindow):
 
         self.detect_btn.setEnabled(True)
         self._snapshot_id = None
-        self._reset_result_views()
-
-        self.status_bar.showMessage(f"已加载: {os.path.basename(path)}")
-
-    def _reset_result_views(self) -> None:
-        """清空上一张图的检测结果与工艺面板。"""
-        self.result_text.clear()
-        self.score_label.setText("--")
-        self.ok_ng_label.setText("等待检测...")
-        for lbl in self.metric_labels.values():
-            lbl.setText("--")
-        # 清空工艺面板，避免上一张图的报警状态残留
+        # 清空上一张图的工艺面板，避免报警状态残留
         self.process_panel.reset()
 
-    def _refresh_process_panel(self, features) -> None:
-        """刷新工艺参数监测面板。
-
-        Args:
-            features: ProcessGLCMFeatures，为 None（未启用或计算失败）时跳过。
-        """
-        if features is None:
-            return
-        try:
-            self.process_panel.update_features(features)
-            self.process_panel.update_verdict(
-                self.process_monitor.evaluate(features)
-            )
-        except Exception as e:
-            # 面板刷新属辅助功能，失败不应中断检测流程
-            self.status_bar.showMessage(f"工艺面板刷新失败: {e}")
-
-    def _update_result_panel(self, result: InspectionResult):
-        """更新检测结果面板。"""
-        q = result.quality
-
-        # 评分
-        self.score_label.setText(f"{q.overall_score:.1f}")
-        if q.ok_ng:
-            self.score_label.setStyleSheet(
-                "font-size: 36px; font-weight: bold; color: #2ecc71;"
-            )
-            self.ok_ng_label.setText("OK ✓ 合格")
-            self.ok_ng_label.setStyleSheet(
-                "font-size: 18px; font-weight: bold; color: #2ecc71;"
-            )
-        else:
-            self.score_label.setStyleSheet(
-                "font-size: 36px; font-weight: bold; color: #e74c3c;"
-            )
-            self.ok_ng_label.setText("NG ✗ 不合格")
-            self.ok_ng_label.setStyleSheet(
-                "font-size: 18px; font-weight: bold; color: #e74c3c;"
-            )
-
-        # 分项指标
-        self.metric_labels["roughness_value"].setText(
-            f"{q.roughness_uniformity:.1f}/100 (CV={q.roughness_std:.4f})"
-        )
-        self.metric_labels["direction_value"].setText(
-            f"{q.direction_consistency:.4f} (0=最好)"
-        )
-        self.metric_labels["oxidation_value"].setText(
-            f"{q.oxidation_percentage:.2f}%"
-        )
-        self.metric_labels["embedding_value"].setText(
-            f"{q.embedding_count} 个"
-        )
-        self.metric_labels["unroughened_value"].setText(
-            f"{q.unroughened_percentage:.2f}%"
-        )
-
-        # 色度 / 饱和度（只监测）。未测时明确写「未测」而不是显示 0 ——
-        # 0 会被读成「色度零偏移」即满分。
-        if not q.color_available:
-            self.metric_labels["color_hue_value"].setText("未测（灰度输入）")
-            self.metric_labels["color_sat_value"].setText("未测")
-        else:
-            if q.color_hue_mean_deg is None:
-                self.metric_labels["color_hue_value"].setText("不可测（近中性）")
-            else:
-                dev = q.color_hue_deviation_deg
-                dev_txt = "--" if dev is None else f"{dev:.1f}°"
-                self.metric_labels["color_hue_value"].setText(
-                    f"{dev_txt} (均值 {q.color_hue_mean_deg:.1f}°)"
-                )
-            sat_txt = "--" if q.color_sat_mean is None else f"{q.color_sat_mean:.1f}"
-            if q.color_oor_count:
-                sat_txt += f"  ⚠ 越界 {q.color_oor_count} 处"
-            self.metric_labels["color_sat_value"].setText(sat_txt)
-
-        # 缺陷列表
-        if result.defects:
-            lines = [
-                f"检测到 {len(result.defects)} 处缺陷\n",
-                f"{'类型':<16} {'面积(mm²)':>10} {'严重度':>8} {'位置'}",
-                "-" * 60,
-            ]
-            for d in result.defects:
-                lines.append(
-                    f"{d.type:<16} {d.area_mm2:>10.4f} "
-                    f"{d.severity:>8.2f} ({d.bbox[0]},{d.bbox[1]})"
-                )
-            self.result_text.setText("\n".join(lines))
-        else:
-            self.result_text.setText("✅ 未检测到缺陷。表面质量良好。")
-
-        # 预警
-        if q.warnings:
-            self.result_text.append(
-                "\n⚠ 预警信息:\n" + "\n".join(f"  • {w}" for w in q.warnings)
-            )
+        self.status_bar.showMessage(f"已加载: {os.path.basename(path)}")
 
     # ------------------------------------------------------------------
     # 实时模式
@@ -748,7 +575,7 @@ class MainWindow(QMainWindow):
     def _on_live_opened(self):
         """相机打开成功。"""
         # 预览期间允许检测：start_detection 会先抓拍当前帧并停掉预览，
-        # 再走离线路径，两条路径不会同时写工艺面板
+        # 再走离线路径，两条路径不会同时操作当前图像
         self.detect_btn.setEnabled(True)
         self.status_bar.showMessage('实时预览模式 — 按"停止预览"退出')
 
@@ -773,7 +600,7 @@ class MainWindow(QMainWindow):
     def _on_frame(self, frame_rgb: np.ndarray):
         """处理工作线程投来的一帧（已在工作线程内转成 RGB）。
 
-        GLCM 计算完必须解除工作线程的忙标志，否则预览只出一帧就卡住 ——
+        处理完必须解除工作线程的忙标志，否则预览只出一帧就卡住 ——
         用 finally 保证异常路径也会解除。
         """
         try:
@@ -788,9 +615,6 @@ class MainWindow(QMainWindow):
             # 工艺参数监测走轻量路径：只算 8 级 GLCM（相机分辨率下实测 6.6 ms）。
             # 不跑 Gabor / SVM / 缺陷检测 —— 整条检测在相机分辨率下约 21 s，
             # 无法逐帧跑；需要完整结果时走「抓拍 + 开始检测」。
-            # 这里拿到的是 RGB（工作线程边界上转好的），与离线路径一致。
-            # 两条路径颜色顺序不一致会让灰度转换权重对调，同一块板算出不同
-            # 的特征值，破坏 R3 的一致性要求。
             if self.process_monitor.enabled:
                 try:
                     features = self.process_monitor.extractor.compute(frame_rgb)

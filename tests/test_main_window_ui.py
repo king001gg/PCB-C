@@ -162,17 +162,61 @@ class TestCaptureFrame:
         frozen_frame[:] = 7          # 模拟下一帧覆盖缓冲
         assert window.current_raw_image[0, 0, 0] == 255
 
-    def test_clears_previous_result_views(self, window, frozen_frame):
-        """抓拍后要清掉上一块板的结果，避免误读。"""
+    def test_resets_previous_process_panel(self, window, frozen_frame):
+        """抓拍后要清掉上一块板的工艺监测结果，避免误读。"""
         window._live_mode = True
         window.current_raw_image = frozen_frame
-        window.result_text.setText("上一块板的缺陷列表")
-        window.score_label.setText("88.8")
+        window.process_panel._level_edit.setText("正常")
 
         window._capture_frame()
 
-        assert window.result_text.toPlainText() == ""
-        assert window.score_label.text() == "--"
+        assert window.process_panel._level_edit.text() == "---"
+
+
+# ---------------------------------------------------------------------------
+# 检测完成
+# ---------------------------------------------------------------------------
+
+class TestDetectionFinished:
+
+    def test_works_without_removed_heatmap_and_stats_panels(self, window,
+                                                            frozen_frame):
+        """热力图 / 统计页签已移除，检测完成回调不能再引用它们。"""
+        from core.pipeline import InspectionResult
+        from core.quality import QualityReport
+
+        result = InspectionResult(image=frozen_frame, quality=QualityReport())
+
+        window._on_detection_finished(result)
+
+        assert not hasattr(window, "heatmap_widget")
+        assert not hasattr(window, "stats_panel")
+        assert "检测完成" in window.status_bar.currentMessage()
+
+
+# ---------------------------------------------------------------------------
+# 中文路径
+# ---------------------------------------------------------------------------
+
+class TestUnicodePathLoading:
+
+    def test_loads_image_from_chinese_path(self, window, tmp_path):
+        """文件对话框给的是绝对路径，而项目目录本身含中文 —— 必须能读。"""
+        from utils.image_io import imwrite_unicode
+
+        path = tmp_path / "中文图像" / "板_甲.png"
+        path.parent.mkdir()
+        img = np.zeros((8, 8, 3), dtype=np.uint8)
+        img[:, :, 2] = 200          # BGR 的红通道
+        assert imwrite_unicode(str(path), img)
+
+        window._set_image(str(path))
+
+        assert window.current_raw_image is not None
+        assert window.current_raw_image.shape == (8, 8, 3)
+        # 读入后已转成 RGB：原来的红通道（BGR 下标 2）现在在下标 0
+        assert window.current_raw_image[0, 0, 0] == 200
+        assert window.detect_btn.isEnabled()
 
 
 # ---------------------------------------------------------------------------

@@ -769,11 +769,7 @@ class TestProcessAcquisition:
     def test_results_match_run(self, pipeline, stub_acquisition, color_image):
         """采集路径的结果与直接 run() 一致。"""
         results = pipeline.process_acquisition(stub_acquisition(2))
-        # 必须显式声明 "bgr"：process_acquisition 喂的是采集器给的原生字节
-        # （相机缓冲 / cv2.imread，都是 BGR），而 run() 的默认值是 "rgb"
-        # （对齐 GUI 与 CLI，那两条路径在入口做了 BGR2RGB）。通道顺序无法从
-        # 数组形状推断，喂错不会报错、只会静默转掉色相，故此处必须写明。
-        single = pipeline.run(color_image, "cam_0", color_order="bgr")
+        single = pipeline.run(color_image, "cam_0")
         assert _fingerprint(results[0]) == _fingerprint(single)
 
     def test_long_run_logs_every_ten_frames(self, pipeline, default_config):
@@ -891,18 +887,6 @@ class TestGrayscaleInput:
         assert result.image.ndim == 3
         assert result.image.shape[:2] == gray_image.shape
         assert result.quality is not None
-
-    def test_gray_input_reports_color_as_unavailable(self, pipeline, gray_image):
-        """灰度输入没有色彩量，必须显式标为未测 —— 不能静默填 0。
-
-        填 0 会被读成「色度零偏移」即满分，比不报更危险。
-        """
-        result = pipeline.run(gray_image)
-
-        assert result.quality.color_available is False
-        assert result.quality.color_hue_mean_deg is None
-        assert result.quality.color_hue_deviation_deg is None
-        assert any("色度未测" in w for w in result.quality.warnings)
 
     def test_gray_failure_only_happens_when_defects_exist(self, pipeline,
                                                           config_factory, gray_image):

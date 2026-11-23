@@ -28,15 +28,7 @@ from data.models import InspectionRecord, DefectRecord
 #
 # 每一项是 (列名, 列定义)。只准往后追加，不准改已有项的列名或定义。
 
-_SCHEMA_MIGRATIONS = (
-    ("color_available", "INTEGER DEFAULT 0"),
-    ("color_hue_mean_deg", "REAL"),
-    ("color_hue_deviation_deg", "REAL"),
-    ("color_sat_mean", "REAL"),
-    ("color_oor_abs_pct", "REAL DEFAULT 0.0"),
-    ("color_oor_adaptive_pct", "REAL DEFAULT 0.0"),
-    ("color_oor_count", "INTEGER DEFAULT 0"),
-)
+_SCHEMA_MIGRATIONS = ()
 
 
 class InspectionDatabase:
@@ -78,14 +70,7 @@ class InspectionDatabase:
                 image_path      TEXT DEFAULT '',
                 result_image_path TEXT DEFAULT '',
                 heatmap_path    TEXT DEFAULT '',
-                inspection_time TEXT DEFAULT '',
-                color_available INTEGER DEFAULT 0,
-                color_hue_mean_deg REAL,
-                color_hue_deviation_deg REAL,
-                color_sat_mean REAL,
-                color_oor_abs_pct REAL DEFAULT 0.0,
-                color_oor_adaptive_pct REAL DEFAULT 0.0,
-                color_oor_count INTEGER DEFAULT 0
+                inspection_time TEXT DEFAULT ''
             );
 
             CREATE TABLE IF NOT EXISTS defects (
@@ -327,24 +312,6 @@ class InspectionDatabase:
             result_image_path=row["result_image_path"] or "",
             heatmap_path=row["heatmap_path"] or "",
             inspection_time=row["inspection_time"] or "",
-            # 色相类保持 None（NULL）而不是 0 —— 0 会被读成「色度零偏移」。
-            # 这里刻意不用 ``or``：0.0 是合法取值，用 ``or`` 会把 0.0 也变成
-            # 默认值，虽然当前默认值也是 0.0，但语义不同，日后改默认值时会被坑。
-            color_available=bool(row["color_available"]),
-            color_hue_mean_deg=row["color_hue_mean_deg"],
-            color_hue_deviation_deg=row["color_hue_deviation_deg"],
-            color_sat_mean=row["color_sat_mean"],
-            color_oor_abs_pct=(
-                0.0 if row["color_oor_abs_pct"] is None
-                else row["color_oor_abs_pct"]
-            ),
-            color_oor_adaptive_pct=(
-                0.0 if row["color_oor_adaptive_pct"] is None
-                else row["color_oor_adaptive_pct"]
-            ),
-            color_oor_count=(
-                0 if row["color_oor_count"] is None else row["color_oor_count"]
-            ),
         )
 
     def _row_to_defect(self, row) -> DefectRecord:

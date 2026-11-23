@@ -1,19 +1,17 @@
 """导出层的**列契约**。
 
-`data/export.py` 在改动前是 0% 覆盖。本次加色度字段时往里塞了 7 列，
-而它最容易出的错不是崩溃，是**静默错位**：
+`data/export.py` 在改动前是 0% 覆盖。它最容易出的错不是崩溃，是**静默错位**：
 
-    下游若有按列号解析 CSV 的脚本，把新列插在中间会让"氧化面积"读到
-    "饱和度"的值 —— 不报错，只是数据全错。
+    下游若有按列号解析 CSV 的脚本，列顺序一变，"氧化面积"就会读到
+    别的指标的值 —— 不报错，只是数据全错。
 
 所以本文件的核心不是"能导出"，而是：
 
-  1. 前 11 列的**名字与顺序**逐字不变（老列契约）；
-  2. 新列一律**追加在末尾**；
-  3. 表头与数据**逐列对齐**（Excel 的表头在 `headers` 列表、数据在
+  1. 11 列的**名字与顺序**逐字不变（列契约）；
+  2. 表头与数据**逐列对齐**（Excel 的表头在 `headers` 列表、数据在
      `ws.cell(column=N)` 里各写一遍，两处顺序写反就会错位）。
 
-第 3 条是这里最值钱的一条 —— 两处顺序都是手写的，没有任何机制保证它们一致。
+第 2 条是这里最值钱的一条 —— 两处顺序都是手写的，没有任何机制保证它们一致。
 
 Excel 与 PDF 依赖 openpyxl / fpdf2，本环境两者都没装。Excel 走一个**记录型
 假库**来测对齐（真库在的话也跑同一套断言，见 `TestRealOpenpyxl`）。
@@ -32,21 +30,13 @@ from core.quality import QualityReport
 from data.export import export_csv, export_excel, export_json, export_pdf
 
 
-#: 色度之前就有的 11 列，**顺序即契约**。
+#: 导出 CSV 的 11 列，**顺序即契约**。
 LEGACY_CSV_COLUMNS = (
     "board_id", "timestamp", "overall_score", "ok_ng",
     "roughness_uniformity", "roughness_std",
     "direction_consistency", "oxidation_percentage",
     "embedding_count", "unroughened_percentage",
     "warnings",
-)
-
-#: 追加在末尾的 7 列。
-COLOR_CSV_COLUMNS = (
-    "color_available", "color_hue_mean_deg",
-    "color_hue_deviation_deg", "color_sat_mean",
-    "color_oor_abs_pct", "color_oor_adaptive_pct",
-    "color_oor_count",
 )
 
 
@@ -64,13 +54,6 @@ def _report(**overrides) -> QualityReport:
         embedding_count=3,
         unroughened_percentage=0.5,
         warnings=["粗糙度偏低"],
-        color_available=True,
-        color_hue_mean_deg=36.5,
-        color_hue_deviation_deg=2.5,
-        color_sat_mean=170.25,
-        color_oor_abs_pct=1.75,
-        color_oor_adaptive_pct=0.5,
-        color_oor_count=2,
     )
     base.update(overrides)
     return QualityReport(**base)
@@ -94,42 +77,19 @@ def csv_rows(tmp_path):
 
 class TestCsvColumnContract:
 
-    def test_header_is_legacy_columns_then_color_columns(self, csv_rows):
+    def test_header_matches_the_contract(self, csv_rows):
         header, _ = csv_rows([_report()])
 
-        assert tuple(header) == LEGACY_CSV_COLUMNS + COLOR_CSV_COLUMNS
+        assert tuple(header) == LEGACY_CSV_COLUMNS
 
     def test_legacy_prefix_is_untouched(self, csv_rows):
-        """前 11 列逐字、逐序不变 —— 这是本文件存在的理由。"""
+        """11 列逐字、逐序不变 —— 这是本文件存在的理由。"""
         header, _ = csv_rows([_report()])
 
         assert tuple(header[:len(LEGACY_CSV_COLUMNS)]) == LEGACY_CSV_COLUMNS
 
-    def test_color_columns_are_appended_not_inserted(self, csv_rows):
-        header, _ = csv_rows([_report()])
-
-        assert tuple(header[len(LEGACY_CSV_COLUMNS):]) == COLOR_CSV_COLUMNS
-
-    def test_values_line_up_with_the_header(self, csv_rows):
-        """逐列对表：每个色度值都落在自己那一列下面。
-
-        这一条能抓到"改了行没改表头"或反之 —— 那是本文件最容易犯的错。
-        """
-        header, row = csv_rows([_report()])
-
-        assert len(row) == len(header), "行宽必须与表头一致"
-        by_name = dict(zip(header, row))
-
-        assert by_name["color_available"] == "1"
-        assert by_name["color_hue_mean_deg"] == "36.5"
-        assert by_name["color_hue_deviation_deg"] == "2.5"
-        assert by_name["color_sat_mean"] == "170.25"
-        assert by_name["color_oor_abs_pct"] == "1.75"
-        assert by_name["color_oor_adaptive_pct"] == "0.5"
-        assert by_name["color_oor_count"] == "2"
-
     def test_legacy_values_line_up_too(self, csv_rows):
-        """老列的值也不能因为加列而错位。"""
+        """每列的值都不能错位。"""
         header, row = csv_rows([_report()])
         by_name = dict(zip(header, row))
 
@@ -138,36 +98,6 @@ class TestCsvColumnContract:
         assert by_name["oxidation_percentage"] == "1.25"
         assert by_name["embedding_count"] == "3"
         assert by_name["warnings"] == "粗糙度偏低"
-
-    def test_unmeasured_hue_leaves_the_cell_empty(self, csv_rows):
-        """未测 → **空单元格**，不是 0。
-
-        写成 0 会被下游读成"色度零偏移"，即满分 —— 与"没测"正好相反。
-        """
-        header, row = csv_rows([_report(
-            color_available=False,
-            color_hue_mean_deg=None,
-            color_hue_deviation_deg=None,
-            color_sat_mean=None,
-        )])
-        by_name = dict(zip(header, row))
-
-        assert by_name["color_available"] == "0"
-        assert by_name["color_hue_mean_deg"] == ""
-        assert by_name["color_hue_deviation_deg"] == ""
-        assert by_name["color_sat_mean"] == ""
-
-    def test_zero_deviation_is_written_as_zero_not_blank(self, csv_rows):
-        """真正的 0.0（实测无偏移）必须写 0，不能空白。"""
-        header, row = csv_rows([_report(
-            color_hue_deviation_deg=0.0, color_oor_abs_pct=0.0,
-            color_oor_count=0,
-        )])
-        by_name = dict(zip(header, row))
-
-        assert by_name["color_hue_deviation_deg"] == "0.0"
-        assert by_name["color_oor_abs_pct"] == "0.0"
-        assert by_name["color_oor_count"] == "0"
 
     def test_header_can_be_suppressed(self, tmp_path):
         path = tmp_path / "no_header.csv"
@@ -186,7 +116,7 @@ class TestCsvColumnContract:
             rows = list(csv.reader(f))
 
         assert len(rows) == 1
-        assert tuple(rows[0]) == LEGACY_CSV_COLUMNS + COLOR_CSV_COLUMNS
+        assert tuple(rows[0]) == LEGACY_CSV_COLUMNS
 
 
 # ============================================================================
@@ -337,38 +267,6 @@ class TestExcelColumnAlignment:
             "磨料嵌入数", "未粗化面积%", "预警",
         ]
 
-    def test_color_columns_are_appended_after_the_legacy_eleven(
-        self, fake_openpyxl, tmp_path
-    ):
-        ws = self._sheet(tmp_path, [_report()])
-        header = ws.header_values()
-
-        assert len(header) == 18
-        assert header[11:] == [
-            "色度偏移(°)", "色相均值(°)", "饱和度",
-            "越界面积%(绝对)", "越界面积%(自适应)", "越界区域数",
-            "色度已测",
-        ]
-
-    def test_each_color_value_sits_under_its_own_header(
-        self, fake_openpyxl, tmp_path
-    ):
-        """逐列对表 —— 表头顺序与 ``ws.cell(column=N)`` 的顺序必须一致。"""
-        ws = self._sheet(tmp_path, [_report()])
-        header = ws.header_values()
-        row = ws.row_values(2, len(header))
-
-        assert len(row) == len(header)
-        by_name = dict(zip(header, row))
-
-        assert by_name["色度偏移(°)"] == 2.5
-        assert by_name["色相均值(°)"] == 36.5
-        assert by_name["饱和度"] == 170.25
-        assert by_name["越界面积%(绝对)"] == 1.75
-        assert by_name["越界面积%(自适应)"] == 0.5
-        assert by_name["越界区域数"] == 2
-        assert by_name["色度已测"] == "是"
-
     def test_legacy_values_are_still_aligned(self, fake_openpyxl, tmp_path):
         ws = self._sheet(tmp_path, [_report()])
         header = ws.header_values()
@@ -381,37 +279,10 @@ class TestExcelColumnAlignment:
         assert by_name["氧化面积%"] == 1.25
         assert by_name["磨料嵌入数"] == 3
 
-    def test_unmeasured_hue_leaves_cells_empty_not_zero(
+    def test_defect_sheet_is_separate_from_the_report_sheet(
         self, fake_openpyxl, tmp_path
     ):
-        """未测的三列留空，而不是填 0（0 会被读成"色度零偏移"）。"""
-        ws = self._sheet(tmp_path, [_report(
-            color_available=False,
-            color_hue_mean_deg=None,
-            color_hue_deviation_deg=None,
-            color_sat_mean=None,
-        )])
-        header = ws.header_values()
-        row = ws.row_values(2, len(header))
-        by_name = dict(zip(header, row))
-
-        assert by_name["色度偏移(°)"] is None
-        assert by_name["色相均值(°)"] is None
-        assert by_name["饱和度"] is None
-        assert by_name["色度已测"] == "否"
-
-    def test_zero_deviation_is_written_as_zero(self, fake_openpyxl, tmp_path):
-        ws = self._sheet(tmp_path, [_report(color_hue_deviation_deg=0.0)])
-        header = ws.header_values()
-        by_name = dict(zip(header, ws.row_values(2, len(header))))
-
-        assert by_name["色度偏移(°)"] == 0.0
-        assert by_name["色度偏移(°)"] is not None
-
-    def test_defect_sheet_is_separate_and_unaligned_with_the_color_columns(
-        self, fake_openpyxl, tmp_path
-    ):
-        """缺陷工作表有自己的 9 列，不该被色度列影响。"""
+        """缺陷工作表有自己的 9 列，不该被报告表影响。"""
         defect = Defect(type="oxidation", mask=None, area_pixels=100,
                         area_mm2=0.01, centroid=(5, 6), bbox=(1, 2, 3, 4),
                         severity=0.5, confidence=0.8)
@@ -431,7 +302,7 @@ class TestExcelColumnAlignment:
     def test_falls_back_to_csv_when_openpyxl_is_missing(
         self, tmp_path, monkeypatch
     ):
-        """没有 openpyxl 时回退 CSV —— 回退路径也得带上色度列。"""
+        """没有 openpyxl 时回退 CSV —— 回退路径也得遵守同一列契约。"""
         import builtins
 
         real_import = builtins.__import__
@@ -448,7 +319,7 @@ class TestExcelColumnAlignment:
 
         with open(fallback, encoding="utf-8-sig", newline="") as f:
             header = next(csv.reader(f))
-        assert tuple(header) == LEGACY_CSV_COLUMNS + COLOR_CSV_COLUMNS
+        assert tuple(header) == LEGACY_CSV_COLUMNS
 
 
 class TestRealOpenpyxl:
@@ -473,13 +344,8 @@ class TestRealOpenpyxl:
             "板号", "时间", "总分", "判定", "粗糙度均匀性",
             "粗糙度标准差", "方向一致性", "氧化面积%",
             "磨料嵌入数", "未粗化面积%", "预警",
-            "色度偏移(°)", "色相均值(°)", "饱和度",
-            "越界面积%(绝对)", "越界面积%(自适应)", "越界区域数",
-            "色度已测",
         ]
         by_name = dict(zip(header, row))
-        assert by_name["色度偏移(°)"] == 2.5
-        assert by_name["色相均值(°)"] == 36.5
         assert by_name["氧化面积%"] == 1.25
 
 
@@ -488,34 +354,6 @@ class TestRealOpenpyxl:
 # ============================================================================
 
 class TestJsonExport:
-
-    def test_color_fields_are_present(self, tmp_path):
-        path = tmp_path / "report.json"
-        export_json([_report()], output_path=str(path))
-
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-
-        assert len(data) == 1
-        assert data[0]["color_available"] is True
-        assert data[0]["color_hue_deviation_deg"] == 2.5
-        assert data[0]["color_oor_count"] == 2
-
-    def test_unmeasured_hue_is_null_not_zero(self, tmp_path):
-        path = tmp_path / "report.json"
-        export_json([_report(
-            color_available=False,
-            color_hue_deviation_deg=None,
-            color_hue_mean_deg=None,
-            color_sat_mean=None,
-        )], output_path=str(path))
-
-        with open(path, encoding="utf-8") as f:
-            entry = json.load(f)[0]
-
-        assert entry["color_available"] is False
-        assert entry["color_hue_deviation_deg"] is None
-        assert entry["color_hue_mean_deg"] is None
 
     def test_defects_are_attached_per_report(self, tmp_path):
         defect = Defect(type="embedding", mask=None, area_pixels=12,
@@ -533,11 +371,7 @@ class TestJsonExport:
 
 
 class TestPdfExport:
-    """fpdf2 在本环境未安装，只能测"没装时不崩"这一条。
-
-    ⚠ 色度那几行在 PDF 里的排版**未经测试** —— 这是已知缺口，
-       装上 fpdf2 后应补一条断言 PDF 里出现"色度偏移"。
-    """
+    """fpdf2 在本环境未安装，只能测"没装时不崩"这一条。"""
 
     def test_missing_fpdf_returns_quietly(self, tmp_path):
         path = tmp_path / "report.pdf"

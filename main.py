@@ -141,14 +141,14 @@ def run_cli(image_path: str, config_path: str):
     from core.defects import DefectDetector
     from core.quality import QualityAssessor
     from core.process_monitor import ProcessMonitor
-    from core.color import ColorAnalyzer
+    from utils.image_io import imread_unicode, imwrite_unicode
 
     # 加载配置
     with open(config_path, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     # 加载图像
-    image = cv2.imread(image_path)
+    image = imread_unicode(image_path)
     if image is None:
         print(f"错误: 无法读取图像 {image_path}")
         sys.exit(1)
@@ -170,31 +170,10 @@ def run_cli(image_path: str, config_path: str):
     )
     defects = defect_detector.detect_all(image_rgb, texture_vec)
 
-    # 色度 / 饱和度（只监测，不进总分）。喂的是 image_rgb（上面做过 BGR2RGB），
-    # 故显式声明 "rgb" —— 这个量无法从数组形状推断，喂错只会静默转掉色相。
-    color_features = ColorAnalyzer(config).analyze(image_rgb, color_order="rgb")
-
-    report = quality_assessor.assess(defects, cv_heatmap, dci,
-                                     color_features=color_features)
+    report = quality_assessor.assess(defects, cv_heatmap, dci)
 
     # 输出结果
     print(report.summary())
-    if report.color_available:
-        if report.color_hue_mean_deg is None:
-            print("色度: 不可测（整板近中性，饱和度不足）")
-        else:
-            dev = report.color_hue_deviation_deg
-            dev_txt = "--" if dev is None else f"{dev:.1f}°"
-            sat = report.color_sat_mean
-            sat_txt = "--" if sat is None else f"{sat:.1f}"
-            print(f"色度偏移: {dev_txt} "
-                  f"(均值 {report.color_hue_mean_deg:.1f}°)  "
-                  f"饱和度: {sat_txt}  "
-                  f"越界: 绝对 {report.color_oor_abs_pct:.2f}% / "
-                  f"自适应 {report.color_oor_adaptive_pct:.2f}%"
-                  f"（{report.color_oor_count} 处）")
-    else:
-        print("色度: 未测（灰度输入无色彩信息）")
     if defects:
         print(f"\n缺陷列表 ({len(defects)} 处):")
         for d in defects:
@@ -232,8 +211,12 @@ def run_cli(image_path: str, config_path: str):
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = output_dir / f"result_{Path(image_path).stem}.jpg"
         annotated = defect_detector.draw_defects(image_rgb, defects)
-        cv2.imwrite(str(output_path), cv2.cvtColor(annotated, cv2.COLOR_RGB2BGR))
-        print(f"\n结果图像已保存: {output_path}")
+        if imwrite_unicode(
+            str(output_path), cv2.cvtColor(annotated, cv2.COLOR_RGB2BGR)
+        ):
+            print(f"\n结果图像已保存: {output_path}")
+        else:
+            print(f"\n[!] 结果图像写入失败: {output_path}")
 
 
 if __name__ == "__main__":
