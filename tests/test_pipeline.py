@@ -153,7 +153,6 @@ def _fingerprint(result: InspectionResult) -> dict:
         "gray": result.gray.tobytes(),
         "image": result.image.tobytes(),
         "image_shape": result.image.shape,
-        "heatmap": result.heatmap.tobytes(),
         "roughness_map": result.roughness_map.tobytes(),
         "defects": [
             (d.type, d.area_pixels, round(d.area_mm2, 9), d.centroid, d.bbox,
@@ -266,7 +265,6 @@ class TestRunSingleImage:
         assert isinstance(result.gray, np.ndarray)
         assert result.gray.ndim == 2 and result.gray.dtype == np.uint8
         assert isinstance(result.image, np.ndarray)
-        assert isinstance(result.heatmap, np.ndarray)
         assert isinstance(result.roughness_map, np.ndarray)
         assert result.quality is not None
         assert result.texture_features is not None
@@ -275,29 +273,15 @@ class TestRunSingleImage:
         assert result.total_time_ms > 0
 
     def test_output_shapes_match_preprocessed_gray(self, pipeline, color_image):
-        """输出图、热力图、粗糙度图的尺寸必须与预处理输出一致。
+        """输出图与粗糙度图的尺寸必须与预处理输出一致。
 
-        三个图分别由纹理分析、缺陷检测、可视化产生，任一处用了原始尺寸而不是
-        统一后的尺寸，都会导致 UI 叠加错位。
+        两张图分别由纹理分析、可视化产生，任一处用了原始尺寸而不是统一后的
+        尺寸，都会导致 UI 叠加错位。
         """
         result = pipeline.run(color_image)
         h, w = result.gray.shape
-        assert result.heatmap.shape == (h, w)
         assert result.roughness_map.shape == (h, w)
         assert result.image.shape[:2] == color_image.shape[:2]
-
-    def test_heatmap_is_normalized(self, pipeline, color_image):
-        """缺陷热力图取值应落在 [0, 1]。"""
-        heatmap = pipeline.run(color_image).heatmap
-        assert heatmap.min() >= 0.0
-        assert heatmap.max() <= 1.0 + 1e-12
-        assert heatmap.dtype == np.float64
-
-    def test_heatmap_is_all_zero_without_defects(self, pipeline, clean_color_image):
-        """无缺陷时热力图应全 0。"""
-        result = pipeline.run(clean_color_image)
-        assert result.defects == []
-        assert np.all(result.heatmap == 0.0)
 
     def test_ok_ng_matches_quality_report(self, pipeline, color_image):
         """顶层的 ok_ng 必须与质量报告一致，不能各判各的。"""
@@ -810,7 +794,6 @@ class TestDegenerateInputs:
         result = pipeline.run(np.full((1, 1), 128, dtype=np.uint8))
 
         assert result.gray.shape == (1, 1)
-        assert result.heatmap.shape == (1, 1)
         # 输出图恒为三通道：灰度输入经 GRAY2RGB 提升后再交给 UI
         assert result.image.shape == (1, 1, 3)
         assert result.defects == []

@@ -429,38 +429,3 @@ class DefectDetector:
             ))
 
         return defects
-
-    # ------------------------------------------------------------------
-    # 缺陷可视化
-    # ------------------------------------------------------------------
-
-    def generate_defect_heatmap(
-        self,
-        image_shape: Tuple[int, int],
-        defects: List[Defect],
-    ) -> np.ndarray:
-        """生成缺陷分布热力图。
-
-        将各缺陷的掩膜累加生成热力图，用于可视化缺陷密集区域。
-
-        Args:
-            image_shape: 图像尺寸 (H, W)。
-            defects: 缺陷列表。
-
-        Returns:
-            热力图 (H, W), float64，取值 [0, 1]。
-        """
-        heatmap = np.zeros(image_shape, dtype=np.float64)
-        if not defects:
-            return heatmap
-
-        for d in defects:
-            if d.mask is not None and d.mask.shape == image_shape:
-                heatmap[d.mask > 0] += d.severity
-
-        # 归一化
-        h_max = heatmap.max()
-        if h_max > 1e-6:
-            heatmap /= h_max
-
-        return heatmap

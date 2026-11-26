@@ -105,14 +105,3 @@ class TestDefectDetector:
         dd = DefectDetector(config)
         defects = dd.detect_all(oxidized_image)
         assert isinstance(defects, list)
-
-    def test_generate_heatmap(self, config, oxidized_image):
-        """热力图生成。"""
-        dd = DefectDetector(config)
-        defects = dd.detect_oxidation(oxidized_image)
-        heatmap = dd.generate_defect_heatmap(
-            oxidized_image.shape[:2], defects,
-        )
-        assert heatmap.shape == oxidized_image.shape[:2]
-        assert heatmap.min() >= 0
-        assert heatmap.max() <= 1.0

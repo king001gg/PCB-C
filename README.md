@@ -330,7 +330,7 @@ pytest -p no:cacheprovider --no-cov      # 关掉覆盖率，快很多
 ### 当前基线
 
 ```
-1165 passed, 2 skipped, 31 xfailed
+1162 passed, 2 skipped, 31 xfailed
 覆盖率：core + hardware + ui + utils 合计 78%，其中非 UI 部分 88%
 ```
 

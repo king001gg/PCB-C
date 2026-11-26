@@ -3,8 +3,6 @@
 支持：
     - 鼠标滚轮缩放
     - 鼠标拖拽平移
-    - 缺陷叠加层（边界框 + 掩膜半透明叠加）
-    - 热力图叠加
     - 适应窗口 / 实际像素切换
 """
 
@@ -31,13 +29,10 @@ _NARROW_BTN_STYLE = "QPushButton { padding: 6px 0; font-weight: bold; }"
 
 
 class ImageViewer(QWidget):
-    """带缩放和叠加的图像显示组件。
-
-    集成于主界面的图像显示区域，可显示原始图像与热力图覆盖层。
+    """带缩放的图像显示组件。
 
     Attributes:
         image: 当前原始图像 (np.ndarray)。
-        heatmap: 热力图数据 (np.ndarray)。
     """
 
     MIN_ZOOM = 0.1
@@ -47,8 +42,6 @@ class ImageViewer(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._image: np.ndarray = None
-        self._heatmap: np.ndarray = None
-        self._show_heatmap = False
         self._zoom = 1.0
         self._offset = QPoint(0, 0)
         self._panning = False
@@ -84,11 +77,6 @@ class ImageViewer(QWidget):
         self.reset_btn.clicked.connect(self.reset_zoom)
         toolbar.addWidget(self.reset_btn)
 
-        self.heatmap_btn = QPushButton("热力图")
-        self.heatmap_btn.setCheckable(True)
-        self.heatmap_btn.clicked.connect(self.toggle_heatmap)
-        toolbar.addWidget(self.heatmap_btn)
-
         toolbar.addStretch()
         layout.addLayout(toolbar)
 
@@ -117,18 +105,6 @@ class ImageViewer(QWidget):
     def set_image(self, image: np.ndarray):
         """设置原始图像。"""
         self._image = image
-        self._heatmap = None
-        self._refresh()
-
-    def set_heatmap(self, heatmap: np.ndarray):
-        """设置热力图。"""
-        self._heatmap = heatmap
-        if self._show_heatmap:
-            self._refresh()
-
-    def toggle_heatmap(self):
-        """切换热力图显示。"""
-        self._show_heatmap = self.heatmap_btn.isChecked()
         self._refresh()
 
     def zoom(self, factor: float):
@@ -194,11 +170,7 @@ class ImageViewer(QWidget):
         if self._image is None:
             return
 
-        # 决定显示内容
-        if self._show_heatmap and self._heatmap is not None:
-            display = self._blend_heatmap()
-        else:
-            display = self._image
+        display = self._image
 
         # numpy → QPixmap
         pixmap = self._ndarray_to_qpixmap(display)
@@ -223,42 +195,6 @@ class ImageViewer(QWidget):
             scaled = final
 
         self.image_label.setPixmap(scaled)
-
-    def _blend_heatmap(self) -> np.ndarray:
-        """将热力图半透明叠加在原始图像上。"""
-        import cv2
-        if self._heatmap is None:
-            return self._image
-
-        # 调整热力图尺寸
-        if self._heatmap.shape[:2] != self._image.shape[:2]:
-            heatmap = cv2.resize(
-                self._heatmap,
-                (self._image.shape[1], self._image.shape[0]),
-            )
-        else:
-            heatmap = self._heatmap
-
-        # 伪彩色热力图
-        heatmap_uint8 = (heatmap * 255).astype(np.uint8)
-        heatmap_color = cv2.applyColorMap(heatmap_uint8, cv2.COLORMAP_JET)
-        heatmap_color = cv2.cvtColor(heatmap_color, cv2.COLOR_BGR2RGB)
-
-        # Alpha 混合
-        alpha = 0.4
-        if self._image.dtype == np.float64 or self._image.dtype == np.float32:
-            image_uint8 = (self._image * 255).astype(np.uint8)
-        else:
-            image_uint8 = self._image
-
-        if image_uint8.shape[2] == 3:
-            blended = cv2.addWeighted(image_uint8, 1 - alpha, heatmap_color, alpha, 0)
-        else:
-            # 灰度 → RGB
-            image_rgb = cv2.cvtColor(image_uint8, cv2.COLOR_GRAY2RGB)
-            blended = cv2.addWeighted(image_rgb, 1 - alpha, heatmap_color, alpha, 0)
-
-        return blended
 
     def _ndarray_to_qpixmap(self, image: np.ndarray) -> QPixmap:
         """numpy 数组转 QPixmap。"""

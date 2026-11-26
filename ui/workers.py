@@ -91,19 +91,13 @@ class DetectionWorker(QThread):
                 defects, cv_heatmap, direction_consistency, self.board_id,
             )
 
-            # (7) 缺陷热力图（输出图保持原图，不叠加标注）
-            heatmap = self.defect_detector.generate_defect_heatmap(
-                gray.shape, defects,
-            )
-
-            # 构建结果
+            # 构建结果（输出图保持原图，不叠加标注/热力图）
             result = InspectionResult(
                 image=self.image,
                 gray=gray,
                 quality=report,
                 defects=defects,
                 roughness_map=cv_heatmap,
-                heatmap=heatmap,
                 ok_ng=report.ok_ng,
                 texture_features=texture_vec,
                 process_features=process_features,

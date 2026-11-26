@@ -33,7 +33,6 @@ class InspectionResult:
     # 输出图像
     image: Optional[np.ndarray] = None         # 检测用原图（RGB，不叠加标注）
     gray: Optional[np.ndarray] = None           # 预处理后的灰度图像
-    heatmap: Optional[np.ndarray] = None        # 缺陷分布热力图
     roughness_map: Optional[np.ndarray] = None  # CV 粗糙度分布图
 
     # 检测结果
@@ -206,18 +205,12 @@ class InspectionPipeline:
         result.timings["quality"] = (t1 - t0) * 1000
         self._notify_progress(90, "质量评估完成")
 
-        # --- 后处理：输出图像和热力图 (90-100%) ---
+        # --- 后处理：输出图像 (90-100%) ---
         self._notify_progress(91, "生成输出图像")
 
-        # 输出图保持原样，不再叠加缺陷框和文字标签。
+        # 输出图保持原样，不再叠加缺陷框、文字标签或热力图。
         # 灰度输入在这里已被提升为三通道，供 UI 直接显示。
         result.image = color_image
-
-        # 缺陷热力图
-        heatmap = self.defect_detector.generate_defect_heatmap(
-            gray.shape, defects,
-        )
-        result.heatmap = heatmap
 
         # 总耗时
         t_end = time.perf_counter()

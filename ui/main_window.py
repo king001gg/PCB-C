@@ -144,15 +144,6 @@ class MainWindow(QMainWindow):
         act_exit.triggered.connect(self.close)
         file_menu.addAction(act_exit)
 
-        # 视图
-        view_menu = menubar.addMenu("视图(&V)")
-        act_toggle_heatmap = QAction("切换热力图", self)
-        act_toggle_heatmap.setShortcut("H")
-        act_toggle_heatmap.triggered.connect(
-            lambda: self.image_viewer.toggle_heatmap()
-        )
-        view_menu.addAction(act_toggle_heatmap)
-
         # 模式
         mode_menu = menubar.addMenu("模式(&M)")
         act_offline = QAction("离线模式", self)
@@ -194,7 +185,7 @@ class MainWindow(QMainWindow):
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(4, 4, 4, 4)
 
-        # 图像查看器（带缩放/热力图叠加）
+        # 图像查看器（带缩放）
         self.image_viewer = ImageViewer()
         left_layout.addWidget(self.image_viewer, 1)
 

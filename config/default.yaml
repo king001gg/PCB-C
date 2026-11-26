@@ -139,7 +139,6 @@ output:
   database: sqlite:///data/inspection.db
   log_level: INFO
   result_dir: results
-  save_heatmap: true
   save_result_image: true
 plc:
   baudrate: 9600
